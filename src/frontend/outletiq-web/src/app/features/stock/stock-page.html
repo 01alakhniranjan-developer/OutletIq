@@ -1,0 +1,144 @@
+<div class="page-header">
+  <h1>Stock · {{ outletContext.selectedOutlet()?.code }}</h1>
+  <label class="row">
+    <input type="checkbox" [checked]="onlyLow()" (change)="onlyLow.set(!onlyLow())" />
+    Show low stock only
+  </label>
+</div>
+
+<div class="grid grid--2">
+  <section class="card">
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>SKU</th>
+            <th>Item</th>
+            <th class="num">Quantity</th>
+            <th class="num">Reorder level</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of visibleStock(); track row.itemId) {
+            <tr>
+              <td>{{ row.sku }}</td>
+              <td>
+                {{ row.itemName }}
+                @if (row.isLow) {
+                  <span class="badge badge--danger">Low</span>
+                }
+              </td>
+              <td class="num">{{ row.quantity }}</td>
+              <td class="num">
+                @if (editingItemId() === row.itemId) {
+                  <input
+                    class="input input--sm"
+                    type="number"
+                    min="0"
+                    [formControl]="reorderControl"
+                    style="width: 90px"
+                  />
+                } @else {
+                  {{ row.reorderLevel }}
+                }
+              </td>
+              <td class="text-right">
+                @if (canManage) {
+                  @if (editingItemId() === row.itemId) {
+                    <button type="button" class="btn btn--sm" (click)="saveReorderLevel(row)">
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn--ghost btn--sm"
+                      (click)="editingItemId.set(null)"
+                    >
+                      Cancel
+                    </button>
+                  } @else {
+                    <button type="button" class="btn btn--ghost btn--sm" (click)="startEdit(row)">
+                      Edit
+                    </button>
+                  }
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="5" class="empty">{{ loading() ? 'Loading…' : 'No stock rows.' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="stack">
+    <section class="card">
+      <h2>Low stock (all my outlets)</h2>
+      <table class="table">
+        <tbody>
+          @for (row of lowStock(); track row.outletId + row.itemId) {
+            <tr>
+              <td>
+                <span class="badge badge--neutral">{{ row.outletCode }}</span>
+              </td>
+              <td>{{ row.itemName }}</td>
+              <td class="num text-danger">{{ row.quantity }} / {{ row.reorderLevel }}</td>
+            </tr>
+          } @empty {
+            <tr>
+              <td class="empty">Nothing is low on stock.</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </section>
+
+    @if (canManage) {
+      <form class="card stack" [formGroup]="stockInForm" (ngSubmit)="submitStockIn()">
+        <h2>Stock in</h2>
+        <div class="field">
+          <label for="reference">Reference (invoice / GRN no.)</label>
+          <input id="reference" class="input" formControlName="reference" />
+        </div>
+
+        <div formArrayName="lines" class="stack">
+          @for (line of lines.controls; track line; let i = $index) {
+            <div class="row" [formGroupName]="i">
+              <select class="input" formControlName="itemId" style="flex: 2" aria-label="Item">
+                <option value="">Select item…</option>
+                @for (row of stock(); track row.itemId) {
+                  <option [value]="row.itemId">{{ row.itemName }}</option>
+                }
+              </select>
+              <input
+                class="input"
+                type="number"
+                min="0"
+                step="any"
+                formControlName="quantity"
+                style="flex: 1"
+                aria-label="Quantity"
+              />
+              <button
+                type="button"
+                class="btn btn--ghost btn--sm"
+                [disabled]="lines.length === 1"
+                (click)="removeLine(i)"
+              >
+                ✕
+              </button>
+            </div>
+          }
+        </div>
+
+        <div class="row">
+          <button type="button" class="btn btn--ghost" (click)="addLine()">Add line</button>
+          <button type="submit" class="btn" [disabled]="saving()">Receive stock</button>
+        </div>
+      </form>
+    }
+  </div>
+</div>

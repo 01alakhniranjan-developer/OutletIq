@@ -1,163 +1,181 @@
 # OutletIQ
 
-**A multi-outlet retail and POS sales platform with AI-powered insights.**
+**A multi-outlet retail and POS sales platform with offline-first billing, head-office reporting and an AI assistant.**
 
-> **Status:** Planned / In progress. This repository is at its starting point. Nothing described below is built or live yet; this README documents the planned scope and design.
+OutletIQ is built for a retail chain that runs many outlets from one head office (the demo data is a chain of tea and snack counters across Bihar, Jharkhand, Bengal and North India). Every outlet keeps billing when the internet drops, and its bills sync to the head office later with **no duplicate and no lost bill**. The head office gets stock, day-close and sales reports, plus an assistant that answers questions like *"Which outlets sold the most this week?"* in plain language with a chart.
 
----
-
-## Overview
-
-OutletIQ is a full-stack platform for retail businesses that run many outlets from one head office. Each outlet runs point-of-sale billing that keeps working when the internet drops, and syncs its sales to the head office safely, with no duplicate and no lost bills. The head office gets consolidated stock, day-close and sales reporting, plus an AI assistant that answers business questions in plain language.
-
-The project is designed around real problems from multi-outlet retail: unreliable outlet connectivity, cash reconciliation at day end, stock accuracy across locations, and fast reporting for managers.
+![.NET 10](https://img.shields.io/badge/.NET-10%20LTS-512BD4) ![Angular 22](https://img.shields.io/badge/Angular-22-DD0031) ![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-4169E1) ![Redis](https://img.shields.io/badge/Redis-7-DC382D) ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)
 
 ---
 
-## Planned Features
+## What it does
 
-### Master data
-- Outlets, items and categories
-- Outlet-wise pricing
-- GST configuration per item
-
-### POS billing
-- Unique bill numbers per outlet
-- Payment modes: cash, UPI and card
-- Void and return flows with a full audit trail
-
-### Offline-first sync
-- Outlets keep billing while offline
-- Sync from outlets to head office when the connection returns
-- Idempotent sync, so a retried upload never creates a duplicate bill and no bill is lost
-
-### Inventory
-- Automatic stock decrement on every sale
-- Stock-in entries
-- Low-stock alerts
-
-### Day close
-- End-of-day close per outlet
-- Cash reconciliation against recorded sales
-
-### Head-office reporting
-- Consolidated sales, stock and day-close reports
-- Report results cached in Redis for fast dashboards
-
-### Security and roles
-- JWT authentication
-- Role-based authorization for Cashier, Outlet Manager, Area Manager and Admin
-- Audit trail for sensitive actions
-
-### AI assistant
-- Natural-language questions converted to SQL
-- Read-only queries, scoped to the outlets the user is allowed to see
-- Answers returned with charts
-
----
+| Area | Highlights |
+|------|-----------|
+| **POS billing** | Unique bill number per outlet and device (`PAT01-261220-DA3F2-0007`), Cash / UPI / Card, GST calculated per line (current slabs 0, 5, 18, 40%) |
+| **Offline-first sync** | Bills are saved in the browser first, then pushed to the server. The device generates the bill id, so retries are idempotent: the server answers `Created`, `Duplicate` or `Rejected` per bill |
+| **Inventory** | Stock goes down on every sale with an atomic SQL upsert (no lost updates), stock-in, reorder levels, low-stock alerts, full movement ledger |
+| **Void / return** | A bill is never deleted: it is marked `Voided` with who, when and why, stock goes back, and an audit entry is written in the same transaction |
+| **Day close** | Expected cash vs counted cash per outlet per day, `Balanced` or `Mismatch`, one close per day enforced by the database, late offline bills flagged |
+| **Head-office reports** | Sales summary, payment-mode split, top outlets, top items, this week vs last week. Dapper SQL, cached in Redis per user scope |
+| **Security** | JWT, four roles (Cashier, Outlet Manager, Area Manager, Admin), outlet-level data scoping, rate limiting, audit trail |
+| **AI assistant** | Natural language → SQL → answer + chart. The SQL is validated, then run read-only, with a timeout, under a database role that can only read views already filtered to the user's outlets |
 
 ## Architecture
 
-OutletIQ follows **Clean Architecture** on the backend, keeping business rules independent of frameworks and infrastructure.
+Clean Architecture on the backend: the business rules do not depend on ASP.NET, EF Core or PostgreSQL.
 
 ```
-                 ┌──────────────────────────┐
-                 │   Angular Web App (UI)   │
-                 └────────────┬─────────────┘
-                              │ HTTPS / JWT
+                 ┌───────────────────────────┐
+                 │ Angular 22 (signals, RxJS) │  offline outbox in localStorage
+                 └────────────┬──────────────┘
+                              │ /api  (nginx reverse proxy)
                  ┌────────────▼─────────────┐
-                 │   ASP.NET Core Web API   │
-                 │  (Presentation layer)    │
+                 │  OutletIQ.Api            │  controllers, JWT, policies, rate limits,
+                 │                          │  ProblemDetails, validation filter
                  ├──────────────────────────┤
-                 │   Application layer      │
-                 │  (use cases, validation) │
+                 │  OutletIQ.Application    │  use cases (services), DTOs, FluentValidation,
+                 │                          │  outlet scope, SQL guard, cache-aside
                  ├──────────────────────────┤
-                 │   Domain layer           │
-                 │  (entities, rules)       │
+                 │  OutletIQ.Domain         │  entities + rules: Bill, DayClose, Stock, GST
                  ├──────────────────────────┤
-                 │   Infrastructure layer   │
-                 │  (EF Core, Dapper, Redis,│
-                 │   AI provider)           │
+                 │  OutletIQ.Infrastructure │  EF Core (writes), Dapper (reports), Redis,
+                 │                          │  JWT, AI providers, migrations, seed data
                  └──────┬───────────┬───────┘
                         │           │
                ┌────────▼───┐  ┌────▼─────┐
                │ PostgreSQL │  │  Redis   │
                └────────────┘  └──────────┘
-
-   Outlet POS clients ──(offline queue + idempotent sync)──► Web API
 ```
 
-- **Domain:** entities and business rules (bills, stock, outlets, day close)
-- **Application:** use cases, DTOs, validation and interfaces
-- **Infrastructure:** data access (EF Core for writes, Dapper for reporting queries), Redis caching, AI integration
-- **API:** controllers, authentication, authorization and middleware
-
----
-
-## Tech Stack
+## Tech stack
 
 | Area | Technology |
 |------|------------|
-| Backend | ASP.NET Core Web API (.NET) |
-| Data access | Entity Framework Core, Dapper |
-| Database | PostgreSQL |
-| Caching | Redis |
-| Frontend | Angular (signals, RxJS) |
-| Auth | JWT, role-based authorization |
-| Testing | xUnit (backend), Jasmine (frontend) |
-| Containers | Docker, Docker Compose |
-| CI/CD | GitHub Actions |
-| Cloud | Microsoft Azure |
+| Backend | ASP.NET Core Web API on **.NET 10 (LTS)**, controllers, Clean Architecture |
+| Data | **EF Core 10** + Npgsql for writes and migrations, **Dapper** for report queries |
+| Database | **PostgreSQL 17** (snake_case schema, unique indexes, views, roles) |
+| Cache | **Redis 7** through `IDistributedCache` (falls back to in-memory) |
+| Validation | FluentValidation, RFC 7807 ProblemDetails errors |
+| Auth | JWT bearer, role policies, outlet-level scoping |
+| AI | Pluggable `IAiSqlProvider`: a deterministic **Fake** provider (default, offline) or **Claude** via the official Anthropic .NET SDK |
+| Frontend | **Angular 22**: standalone components, zoneless, signals, RxJS, typed reactive forms, Chart.js |
+| Tests | xUnit (82 unit + 17 integration with **Testcontainers** PostgreSQL), Vitest (76 Angular tests), an end-to-end smoke script |
+| DevOps | Docker multi-stage builds, Docker Compose, GitHub Actions CI, Azure Container Apps deployment workflow (manual) |
 
----
+## Quick start (Docker, recommended)
 
-## Planned Folder Structure
+You need Docker Desktop (or Docker Engine with Compose).
+
+```bash
+cp .env.example .env          # local placeholders; change JWT_KEY for anything shared
+docker compose up --build
+```
+
+- Web app: <http://localhost:8080>
+- API health: <http://localhost:8080/health> (also directly on <http://localhost:5080/health>)
+- PostgreSQL: `localhost:5433` (user `outletiq`, password from `.env`)
+
+The first start applies migrations and loads demo data: 8 outlets, 15 items, about two weeks of sales and day closes.
+
+| Demo user | Password | Role | Sees |
+|-----------|----------|------|------|
+| `admin` | `Admin@123` | Admin | all outlets, master data, users |
+| `area.manager` | `Area@123` | Area Manager | 4 outlets in Bihar and Jharkhand |
+| `manager.pat01` | `Manager@123` | Outlet Manager | PAT01 |
+| `cashier.pat01` | `Cashier@123` | Cashier | PAT01 (POS) |
+
+These passwords exist only in the demo seed data. Set `SEED_DEMO_DATA=false` for a clean database.
+
+## Run without Docker (for development)
+
+Requirements: .NET SDK 10, Node 22+, and PostgreSQL. Redis is optional: without it the API uses an in-memory cache.
+
+```bash
+# 1. PostgreSQL (and optionally Redis) in Docker
+docker run -d --name outletiq-pg -p 5432:5432 \
+  -e POSTGRES_DB=outletiq -e POSTGRES_USER=outletiq -e POSTGRES_PASSWORD=outletiq_dev postgres:17-alpine
+docker run -d --name outletiq-redis -p 6379:6379 redis:7-alpine
+
+# 2. API on http://localhost:5080 (interactive API docs at http://localhost:5080/scalar)
+dotnet run --project src/backend/OutletIQ.Api --launch-profile http
+
+# 3. Angular on http://localhost:4200 (proxies /api to :5080)
+cd src/frontend/outletiq-web
+npm ci
+npm start
+```
+
+`appsettings.Development.json` already points at these containers and contains a development-only JWT key.
+
+## Tests
+
+```bash
+dotnet test tests/OutletIQ.UnitTests            # domain rules, SQL guard, validators, reports
+dotnet test tests/OutletIQ.IntegrationTests     # real PostgreSQL in Docker via Testcontainers
+cd src/frontend/outletiq-web && npm run test:ci # Angular (Vitest)
+./scripts/smoke-test.sh http://localhost:8080   # 20 end-to-end checks against a running stack (needs curl, jq, bc)
+```
+
+The integration tests cover the hard parts against a real database: six parallel uploads of the same bill save it exactly once, a bad bill in a batch does not block the good ones, voids restore stock, day close rejects a second close and flags late bills, and AI SQL cannot read base tables, cannot write, and only sees the outlets in scope.
+
+## Using a real AI model
+
+The default `Fake` provider recognises common questions and needs no key. To use Claude:
+
+```bash
+# .env
+AI_PROVIDER=Anthropic
+AI_API_KEY=<your Anthropic API key>   # never commit it; .env is git-ignored
+AI_MODEL=claude-opus-5-5
+```
+
+Only the schema of the `ai_*` views and at most 30 result rows are sent to the model. Questions, generated SQL and outcomes are logged in `ai_query_logs`.
+
+## Project structure
 
 ```
 OutletIQ/
 ├── src/
 │   ├── backend/
-│   │   ├── OutletIQ.Domain/
-│   │   ├── OutletIQ.Application/
-│   │   ├── OutletIQ.Infrastructure/
-│   │   └── OutletIQ.Api/
+│   │   ├── OutletIQ.Domain/          # entities and business rules, no dependencies
+│   │   ├── OutletIQ.Application/     # use cases by feature: Bills, Stock, DayClose, Reports, Ai, ...
+│   │   ├── OutletIQ.Infrastructure/  # EF Core, migrations, Dapper, Redis, JWT, AI providers, seed
+│   │   ├── OutletIQ.Api/             # controllers, Program.cs, middleware
+│   │   └── Dockerfile
 │   └── frontend/
-│       └── outletiq-web/          # Angular app
+│       └── outletiq-web/             # Angular app + Dockerfile + nginx.conf
 ├── tests/
 │   ├── OutletIQ.UnitTests/
 │   └── OutletIQ.IntegrationTests/
-├── docker/
-│   └── docker-compose.yml
-├── .github/
-│   └── workflows/                 # CI/CD pipelines
 ├── docs/
-└── README.md
+│   ├── STUDY_GUIDE.md                # how the project works, file by file
+│   ├── INTERVIEW_QUESTIONS.md        # questions this project can lead to, with answers
+│   ├── api-contract.md               # every endpoint and JSON shape
+│   └── azure-deployment.md           # how to deploy to Azure Container Apps
+├── scripts/smoke-test.sh
+├── .github/workflows/                # ci.yml (automatic), deploy-azure.yml (manual only)
+├── docker-compose.yml
+├── Directory.Packages.props          # central NuGet versions
+└── OutletIQ.sln
 ```
 
----
+## Documentation
+
+- **[Study guide](docs/STUDY_GUIDE.md)**: architecture, request flow, every feature explained with the files to read, and exercises.
+- **[Interview questions](docs/INTERVIEW_QUESTIONS.md)**: questions an interviewer can ask about this project and its stack, with model answers.
+- **[API contract](docs/api-contract.md)**: endpoints, roles and JSON shapes.
+- **[Azure deployment](docs/azure-deployment.md)**: the prepared (not active) Azure Container Apps setup.
 
 ## Roadmap
 
-| Phase | Scope | Status |
-|-------|-------|--------|
-| 1 | Solution setup, Clean Architecture skeleton, Docker Compose (PostgreSQL, Redis) | Planned |
-| 2 | Auth: JWT, roles and permissions | Planned |
-| 3 | Master data: outlets, items, pricing, GST | Planned |
-| 4 | POS billing, payment modes, void/return with audit | Planned |
-| 5 | Offline-first sync with idempotency | Planned |
-| 6 | Inventory, stock-in and low-stock alerts | Planned |
-| 7 | Day close and cash reconciliation | Planned |
-| 8 | Head-office reports with Redis caching | Planned |
-| 9 | AI assistant: natural language to SQL with charts | Planned |
-| 10 | Tests, GitHub Actions CI/CD and Azure deployment | Planned |
+Good next steps:
 
----
-
-## Getting Started
-
-**Coming soon.** Setup and run instructions will be added once the first phase is in place.
-
----
+- Refresh tokens and token revocation (today a token lives for one shift, 8 hours)
+- Partial returns (today a return cancels the whole bill)
+- IndexedDB instead of localStorage for very large offline queues
+- Outlet-level filtering of the audit log for area managers (today it is head-office wide)
+- OpenTelemetry tracing, and an outbox + message queue to push stock alerts to managers
 
 ## Author
 
