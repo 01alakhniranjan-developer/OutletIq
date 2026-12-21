@@ -1,0 +1,201 @@
+<div class="page-header">
+  <h1>Point of sale</h1>
+  <div class="row">
+    @switch (catalog().source) {
+      @case ('live') {
+        <span class="badge badge--success">Catalog up to date</span>
+      }
+      @case ('cache') {
+        <span class="badge badge--warning"
+          >Offline catalog · {{ catalog().savedAt | date: 'dd MMM, HH:mm' }}</span
+        >
+      }
+      @case ('loading') {
+        <span class="badge">Loading catalog…</span>
+      }
+      @default {
+        <span class="badge badge--danger">No catalog available</span>
+      }
+    }
+    @if (lastSaved(); as saved) {
+      <span class="badge badge--neutral"
+        >Last bill: {{ saved.billNumber }} · {{ saved.total | inr }}</span
+      >
+    }
+  </div>
+</div>
+
+@if (!outletContext.selectedOutlet()) {
+  <div class="card empty">You are not assigned to any outlet.</div>
+} @else {
+  <div class="pos">
+    <section class="card pos__catalog">
+      <input
+        class="input"
+        type="search"
+        placeholder="Search by name or SKU…"
+        [value]="search()"
+        (input)="onSearch($event)"
+      />
+
+      <div class="row pos__categories">
+        <button
+          type="button"
+          class="chip"
+          [class.active]="category() === null"
+          (click)="category.set(null)"
+        >
+          All
+        </button>
+        @for (name of categories(); track name) {
+          <button
+            type="button"
+            class="chip"
+            [class.active]="category() === name"
+            (click)="category.set(name)"
+          >
+            {{ name }}
+          </button>
+        }
+      </div>
+
+      <div class="pos__grid">
+        @for (item of visibleItems(); track item.itemId) {
+          <button type="button" class="pos__item" (click)="cart.add(item)">
+            <strong>{{ item.name }}</strong>
+            <span class="muted">{{ item.sku }} · {{ item.unit }}</span>
+            <span class="pos__price">{{ item.price | inr }}</span>
+            <span class="badge" [class.badge--danger]="item.stockQuantity <= 0"
+              >Stock {{ item.stockQuantity }}</span
+            >
+          </button>
+        } @empty {
+          <div class="empty">No items match.</div>
+        }
+      </div>
+    </section>
+
+    <section class="card pos__cart">
+      <h2>Cart</h2>
+      @for (line of cart.lines(); track line.itemId) {
+        <div class="cart-line">
+          <div class="cart-line__info">
+            <strong>{{ line.name }}</strong>
+            <small class="muted"
+              >{{ line.unitPrice | inr }} + {{ line.gstRate }}% GST ({{
+                line.amounts.tax | inr
+              }})</small
+            >
+          </div>
+          <div class="cart-line__qty">
+            <button
+              type="button"
+              class="btn btn--ghost btn--sm"
+              aria-label="Decrease"
+              (click)="cart.changeQuantity(line.itemId, -1)"
+            >
+              −
+            </button>
+            <span>{{ line.quantity }}</span>
+            <button
+              type="button"
+              class="btn btn--ghost btn--sm"
+              aria-label="Increase"
+              (click)="cart.changeQuantity(line.itemId, 1)"
+            >
+              +
+            </button>
+          </div>
+          <strong class="cart-line__total">{{ line.amounts.total | inr }}</strong>
+        </div>
+      } @empty {
+        <p class="empty">Tap an item to add it.</p>
+      }
+
+      <dl class="totals">
+        <dt>Items</dt>
+        <dd>{{ cart.totals().itemCount }}</dd>
+        <dt>Subtotal</dt>
+        <dd>{{ cart.totals().subTotal | inr }}</dd>
+        <dt>GST</dt>
+        <dd>{{ cart.totals().taxTotal | inr }}</dd>
+        <dt class="totals__grand">Grand total</dt>
+        <dd class="totals__grand">{{ cart.totals().grandTotal | inr }}</dd>
+      </dl>
+
+      <div class="row">
+        @for (mode of paymentModes; track mode) {
+          <button
+            type="button"
+            class="chip"
+            [class.active]="paymentMode() === mode"
+            (click)="paymentMode.set(mode)"
+          >
+            {{ mode === 'Upi' ? 'UPI' : mode }}
+          </button>
+        }
+      </div>
+
+      <div class="row">
+        <button
+          type="button"
+          class="btn btn--ghost"
+          [disabled]="cart.isEmpty()"
+          (click)="cart.clear()"
+        >
+          Clear
+        </button>
+        <button
+          type="button"
+          class="btn pos__save"
+          [disabled]="cart.isEmpty()"
+          (click)="saveBill()"
+        >
+          Save bill
+        </button>
+      </div>
+
+      <p class="muted pos__outbox">
+        {{ queue.pendingCount() }} bill(s) waiting to sync
+        @if (sync.lastSyncAt(); as at) {
+          · last sync {{ at | date: 'HH:mm:ss' }}
+        }
+      </p>
+    </section>
+  </div>
+
+  @if (queue.rejected().length > 0) {
+    <section class="card pos__rejected">
+      <h2 class="text-danger">Rejected by server</h2>
+      <p class="muted">These bills were not accepted. Check the reason, then discard them.</p>
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Bill</th>
+            <th class="num">Total</th>
+            <th>Reason</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (entry of queue.rejected(); track entry.bill.id) {
+            <tr>
+              <td>{{ entry.bill.billNumber }}</td>
+              <td class="num">{{ entry.grandTotal | inr }}</td>
+              <td>{{ entry.message }}</td>
+              <td class="text-right">
+                <button
+                  type="button"
+                  class="btn btn--ghost btn--sm"
+                  (click)="queue.discard(entry.bill.id)"
+                >
+                  Discard
+                </button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </section>
+  }
+}

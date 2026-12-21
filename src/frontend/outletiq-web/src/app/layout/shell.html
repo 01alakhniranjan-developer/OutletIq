@@ -1,0 +1,70 @@
+<header class="topbar">
+  <button
+    type="button"
+    class="topbar__menu btn btn--ghost btn--sm"
+    aria-label="Toggle menu"
+    (click)="menuOpen.set(!menuOpen())"
+  >
+    ☰
+  </button>
+  <a routerLink="/" class="topbar__brand">Outlet<span>IQ</span></a>
+
+  <div class="topbar__right">
+    @if (outletContext.hasManyOutlets()) {
+      <select class="input input--sm" aria-label="Outlet" (change)="onOutletChange($event)">
+        @for (outlet of outletContext.outlets(); track outlet.id) {
+          <option [value]="outlet.id" [selected]="outlet.id === outletContext.selectedOutletId()">
+            {{ outlet.code }} · {{ outlet.name }}
+          </option>
+        }
+      </select>
+    } @else if (outletContext.selectedOutlet(); as outlet) {
+      <span class="badge badge--neutral">{{ outlet.code }}</span>
+    }
+
+    <span
+      class="badge"
+      [class.badge--success]="network.online()"
+      [class.badge--danger]="!network.online()"
+    >
+      {{ network.online() ? 'Online' : 'Offline' }}
+    </span>
+
+    <button
+      type="button"
+      class="btn btn--ghost btn--sm"
+      title="Bills waiting to be sent to the server"
+      [disabled]="sync.isSyncing()"
+      (click)="syncNow()"
+    >
+      @if (sync.isSyncing()) {
+        Syncing…
+      } @else {
+        Sync now
+      }
+      <span class="badge" [class.badge--warning]="sync.pendingCount() > 0">{{
+        sync.pendingCount()
+      }}</span>
+    </button>
+
+    @if (auth.currentUser(); as user) {
+      <div class="topbar__user">
+        <strong>{{ user.fullName }}</strong>
+        <small>{{ user.role }}</small>
+      </div>
+    }
+    <button type="button" class="btn btn--ghost btn--sm" (click)="logout()">Logout</button>
+  </div>
+</header>
+
+<div class="layout">
+  <nav class="sidebar" [class.sidebar--open]="menuOpen()" aria-label="Main">
+    @for (item of navItems(); track item.path) {
+      <a [routerLink]="item.path" routerLinkActive="active">{{ item.label }}</a>
+    }
+  </nav>
+
+  <main class="content">
+    <router-outlet />
+  </main>
+</div>

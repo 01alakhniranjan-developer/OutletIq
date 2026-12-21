@@ -1,0 +1,116 @@
+<div class="page-header">
+  <h1>Dashboard</h1>
+</div>
+
+<form class="card form-grid" [formGroup]="filterForm" (ngSubmit)="load()">
+  <div class="field">
+    <label for="from">From</label>
+    <input id="from" class="input" type="date" formControlName="from" />
+  </div>
+  <div class="field">
+    <label for="to">To</label>
+    <input id="to" class="input" type="date" formControlName="to" />
+  </div>
+  <div class="field">
+    <label for="outlet">Outlet</label>
+    <select id="outlet" class="input" formControlName="outletId">
+      <option value="">All my outlets</option>
+      @for (outlet of outletContext.outlets(); track outlet.id) {
+        <option [value]="outlet.id">{{ outlet.code }} · {{ outlet.name }}</option>
+      }
+    </select>
+  </div>
+  <button type="submit" class="btn" [disabled]="loading()">
+    {{ loading() ? 'Loading…' : 'Apply' }}
+  </button>
+</form>
+
+@if (data(); as d) {
+  <div class="grid grid--kpi mt">
+    <div class="card kpi">
+      <div class="kpi__label">Total sales</div>
+      <div class="kpi__value">{{ d.summary.totalSales | inr }}</div>
+    </div>
+    <div class="card kpi">
+      <div class="kpi__label">Bills</div>
+      <div class="kpi__value">{{ d.summary.billCount }}</div>
+    </div>
+    <div class="card kpi">
+      <div class="kpi__label">Average bill</div>
+      <div class="kpi__value">{{ d.summary.averageBillValue | inr }}</div>
+    </div>
+    <div class="card kpi">
+      <div class="kpi__label">Voided bills</div>
+      <div class="kpi__value">{{ d.summary.voidedCount }}</div>
+    </div>
+    <div class="card kpi">
+      <div class="kpi__label">This week vs last</div>
+      <div
+        class="kpi__value"
+        [class.text-success]="d.weekly.changePercent >= 0"
+        [class.text-danger]="d.weekly.changePercent < 0"
+      >
+        {{ d.weekly.changePercent >= 0 ? '▲' : '▼' }} {{ d.weekly.changePercent.toFixed(1) }}%
+      </div>
+    </div>
+  </div>
+
+  <div class="grid grid--2">
+    <section class="card">
+      <h2>This week vs last week</h2>
+      <app-chart
+        type="line"
+        [labels]="weeklyChart().labels"
+        [datasets]="weeklyChart().datasets"
+        [currency]="true"
+      />
+    </section>
+    <section class="card">
+      <h2>Sales by payment mode</h2>
+      <app-chart
+        type="bar"
+        [labels]="paymentChart().labels"
+        [datasets]="paymentChart().datasets"
+        [currency]="true"
+      />
+    </section>
+    <section class="card">
+      <h2>Top items</h2>
+      <app-chart
+        type="bar"
+        [labels]="topItemsChart().labels"
+        [datasets]="topItemsChart().datasets"
+        [currency]="true"
+      />
+    </section>
+    <section class="card">
+      <h2>Top outlets</h2>
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Outlet</th>
+              <th class="num">Bills</th>
+              <th class="num">Sales</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (outlet of d.topOutlets; track outlet.outletId) {
+              <tr>
+                <td>{{ outlet.outletCode }} · {{ outlet.outletName }}</td>
+                <td class="num">{{ outlet.billCount }}</td>
+                <td class="num">{{ outlet.totalSales | inr }}</td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="3" class="empty">No sales in this period.</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+} @else if (loading()) {
+  <div class="card empty">Loading reports…</div>
+}

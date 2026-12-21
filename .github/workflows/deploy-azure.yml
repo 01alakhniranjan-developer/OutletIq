@@ -1,0 +1,51 @@
+# Deployment to Azure Container Apps: PREPARED, NOT ACTIVE.
+# It only runs when started by hand (Actions tab → "Deploy to Azure" → Run workflow) and needs the
+# Azure resources and secrets described in docs/azure-deployment.md. Nothing is deployed automatically.
+name: Deploy to Azure
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        required: true
+        default: staging
+        type: choice
+        options: [staging, production]
+
+permissions:
+  contents: read
+  id-token: write # OpenID Connect login to Azure: no long-lived cloud password stored in GitHub
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      REGISTRY: ${{ vars.ACR_LOGIN_SERVER }}        # e.g. outletiqacr.azurecr.io
+      RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      API_APP: ${{ vars.API_CONTAINER_APP }}
+      WEB_APP: ${{ vars.WEB_CONTAINER_APP }}
+      TAG: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Build and push images to Azure Container Registry
+        run: |
+          az acr login --name "${REGISTRY%%.*}"
+          docker build -f src/backend/Dockerfile -t "$REGISTRY/outletiq-api:$TAG" .
+          docker build -t "$REGISTRY/outletiq-web:$TAG" src/frontend/outletiq-web
+          docker push "$REGISTRY/outletiq-api:$TAG"
+          docker push "$REGISTRY/outletiq-web:$TAG"
+
+      - name: Roll out new revisions
+        run: |
+          az containerapp update -g "$RESOURCE_GROUP" -n "$API_APP" --image "$REGISTRY/outletiq-api:$TAG"
+          az containerapp update -g "$RESOURCE_GROUP" -n "$WEB_APP" --image "$REGISTRY/outletiq-web:$TAG"

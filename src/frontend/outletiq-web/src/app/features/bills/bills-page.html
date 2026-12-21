@@ -1,0 +1,170 @@
+<div class="page-header">
+  <h1>Bills</h1>
+</div>
+
+<form class="card form-grid" [formGroup]="filterForm" (ngSubmit)="search(1)">
+  <div class="field">
+    <label for="outlet">Outlet</label>
+    <select id="outlet" class="input" formControlName="outletId">
+      <option value="">All my outlets</option>
+      @for (outlet of outletContext.outlets(); track outlet.id) {
+        <option [value]="outlet.id">{{ outlet.code }} · {{ outlet.name }}</option>
+      }
+    </select>
+  </div>
+  <div class="field">
+    <label for="from">From</label>
+    <input id="from" class="input" type="date" formControlName="from" />
+  </div>
+  <div class="field">
+    <label for="to">To</label>
+    <input id="to" class="input" type="date" formControlName="to" />
+  </div>
+  <div class="field">
+    <label for="status">Status</label>
+    <select id="status" class="input" formControlName="status">
+      <option value="">Any</option>
+      @for (status of statuses; track status) {
+        <option [value]="status">{{ status }}</option>
+      }
+    </select>
+  </div>
+  <button type="submit" class="btn" [disabled]="loading()">Search</button>
+</form>
+
+<section class="card mt">
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Bill number</th>
+          <th>Outlet</th>
+          <th>Date</th>
+          <th>Payment</th>
+          <th>Cashier</th>
+          <th class="num">Items</th>
+          <th class="num">Total</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (bill of result()?.items ?? []; track bill.id) {
+          <tr class="clickable" (click)="open(bill)">
+            <td>
+              {{ bill.billNumber }}
+              @if (bill.isLateEntry) {
+                <span class="badge badge--warning" title="Synced after the day was closed"
+                  >Late</span
+                >
+              }
+            </td>
+            <td>{{ bill.outletCode }}</td>
+            <td>{{ bill.billedAt | date: 'dd MMM yyyy, HH:mm' }}</td>
+            <td>{{ bill.paymentMode === 'Upi' ? 'UPI' : bill.paymentMode }}</td>
+            <td>{{ bill.cashierName }}</td>
+            <td class="num">{{ bill.itemCount }}</td>
+            <td class="num">{{ bill.grandTotal | inr }}</td>
+            <td>
+              <span
+                class="badge"
+                [class.badge--success]="bill.status === 'Completed'"
+                [class.badge--danger]="bill.status === 'Voided'"
+              >
+                {{ bill.status }}
+              </span>
+            </td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="8" class="empty">{{ loading() ? 'Loading…' : 'No bills found.' }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+  @if (result(); as r) {
+    <app-pager
+      [page]="r.page"
+      [pageSize]="r.pageSize"
+      [totalCount]="r.totalCount"
+      (pageChange)="search($event)"
+    />
+  }
+</section>
+
+@if (selected(); as bill) {
+  <div class="overlay" (click)="close()">
+    <aside
+      class="drawer stack"
+      role="dialog"
+      aria-modal="true"
+      [attr.aria-label]="bill.billNumber"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="page-header">
+        <h2>{{ bill.billNumber }}</h2>
+        <button type="button" class="btn btn--ghost btn--sm" (click)="close()">Close</button>
+      </div>
+
+      <div class="muted">
+        {{ bill.outletCode }} · {{ bill.billedAt | date: 'dd MMM yyyy, HH:mm' }} ·
+        {{ bill.cashierName }} ·
+        {{ bill.paymentMode === 'Upi' ? 'UPI' : bill.paymentMode }}
+      </div>
+
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Item</th>
+            <th class="num">Qty</th>
+            <th class="num">Rate</th>
+            <th class="num">GST</th>
+            <th class="num">Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (line of bill.lines; track line.itemId) {
+            <tr>
+              <td>{{ line.itemName }}</td>
+              <td class="num">{{ line.quantity }}</td>
+              <td class="num">{{ line.unitPrice | inr }}</td>
+              <td class="num">{{ line.taxAmount | inr }} ({{ line.gstRate }}%)</td>
+              <td class="num">{{ line.lineTotal | inr }}</td>
+            </tr>
+          }
+        </tbody>
+        <tfoot>
+          <tr>
+            <td colspan="4" class="text-right">Subtotal</td>
+            <td class="num">{{ bill.subTotal | inr }}</td>
+          </tr>
+          <tr>
+            <td colspan="4" class="text-right">GST</td>
+            <td class="num">{{ bill.taxTotal | inr }}</td>
+          </tr>
+          <tr>
+            <th colspan="4" class="text-right">Grand total</th>
+            <th class="num">{{ bill.grandTotal | inr }}</th>
+          </tr>
+        </tfoot>
+      </table>
+
+      @if (bill.status === 'Voided') {
+        <div class="card">
+          <span class="badge badge--danger">Voided</span>
+          {{ bill.voidedAt | date: 'dd MMM yyyy, HH:mm' }} by {{ bill.voidedByName }}
+          <p>Reason: {{ bill.voidReason }}</p>
+        </div>
+      } @else if (canVoid) {
+        <button
+          type="button"
+          class="btn btn--danger"
+          [disabled]="voiding()"
+          (click)="voidBill(bill)"
+        >
+          Void bill
+        </button>
+      }
+    </aside>
+  </div>
+}

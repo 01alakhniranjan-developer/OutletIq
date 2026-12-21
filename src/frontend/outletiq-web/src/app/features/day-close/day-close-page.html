@@ -1,0 +1,173 @@
+<div class="page-header">
+  <h1>Day close</h1>
+</div>
+
+<form class="card form-grid" [formGroup]="pickForm" (ngSubmit)="loadPreview()">
+  <div class="field">
+    <label for="outlet">Outlet</label>
+    <select id="outlet" class="input" formControlName="outletId">
+      @for (outlet of outletContext.outlets(); track outlet.id) {
+        <option [value]="outlet.id">{{ outlet.code }} · {{ outlet.name }}</option>
+      }
+    </select>
+  </div>
+  <div class="field">
+    <label for="date">Business date</label>
+    <input id="date" class="input" type="date" formControlName="businessDate" />
+  </div>
+  <button type="submit" class="btn" [disabled]="busy()">Show preview</button>
+</form>
+
+@if (preview(); as p) {
+  <div class="grid grid--2 mt">
+    <section class="card">
+      <h2>Preview · {{ p.businessDate }}</h2>
+      <table class="table">
+        <tbody>
+          <tr>
+            <td>Bills</td>
+            <td class="num">{{ p.billCount }}</td>
+          </tr>
+          <tr>
+            <td>Voided bills</td>
+            <td class="num">{{ p.voidedCount }}</td>
+          </tr>
+          <tr>
+            <td>Cash</td>
+            <td class="num">{{ p.cashSales | inr }}</td>
+          </tr>
+          <tr>
+            <td>UPI</td>
+            <td class="num">{{ p.upiSales | inr }}</td>
+          </tr>
+          <tr>
+            <td>Card</td>
+            <td class="num">{{ p.cardSales | inr }}</td>
+          </tr>
+          <tr>
+            <th>Total sales</th>
+            <th class="num">{{ p.totalSales | inr }}</th>
+          </tr>
+          <tr>
+            <th>Expected cash in drawer</th>
+            <th class="num">{{ p.expectedCash | inr }}</th>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      @if (result(); as r) {
+        <h2>Result</h2>
+        <p>
+          <span
+            class="badge"
+            [class.badge--success]="r.status === 'Balanced'"
+            [class.badge--danger]="r.status === 'Mismatch'"
+          >
+            {{ r.status }}
+          </span>
+        </p>
+        <table class="table">
+          <tbody>
+            <tr>
+              <td>Expected cash</td>
+              <td class="num">{{ r.expectedCash | inr }}</td>
+            </tr>
+            <tr>
+              <td>Counted cash</td>
+              <td class="num">{{ r.countedCash | inr }}</td>
+            </tr>
+            <tr>
+              <th>Difference</th>
+              <th class="num" [class.text-danger]="r.difference !== 0">{{ r.difference | inr }}</th>
+            </tr>
+          </tbody>
+        </table>
+        <p class="muted">
+          Closed by {{ r.closedByName }} at {{ r.closedAt | date: 'dd MMM yyyy, HH:mm' }}
+        </p>
+      } @else if (p.isClosed) {
+        <h2>Already closed</h2>
+        <p class="muted">This day is closed. Bills synced later are marked as late entries.</p>
+      } @else {
+        <form class="stack" [formGroup]="closeForm" (ngSubmit)="submit()">
+          <h2>Close the day</h2>
+          <div class="field">
+            <label for="counted">Counted cash</label>
+            <input
+              id="counted"
+              class="input"
+              type="number"
+              min="0"
+              step="0.01"
+              formControlName="countedCash"
+            />
+          </div>
+          <div class="field">
+            <label for="notes">Notes</label>
+            <textarea id="notes" class="input" rows="3" formControlName="notes"></textarea>
+          </div>
+          <p>
+            Difference:
+            <strong
+              [class.text-danger]="liveDifference() !== 0"
+              [class.text-success]="liveDifference() === 0"
+            >
+              {{ liveDifference() | inr }}
+            </strong>
+          </p>
+          <button type="submit" class="btn" [disabled]="busy()">Close day</button>
+        </form>
+      }
+    </section>
+  </div>
+}
+
+<section class="card mt">
+  <h2>Last 30 days</h2>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th class="num">Bills</th>
+          <th class="num">Sales</th>
+          <th class="num">Expected</th>
+          <th class="num">Counted</th>
+          <th class="num">Difference</th>
+          <th>Status</th>
+          <th>Closed by</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (row of history(); track row.id) {
+          <tr>
+            <td>{{ row.businessDate }}</td>
+            <td class="num">{{ row.billCount }}</td>
+            <td class="num">{{ row.totalSales | inr }}</td>
+            <td class="num">{{ row.expectedCash | inr }}</td>
+            <td class="num">{{ row.countedCash | inr }}</td>
+            <td class="num" [class.text-danger]="row.difference !== 0">
+              {{ row.difference | inr }}
+            </td>
+            <td>
+              <span
+                class="badge"
+                [class.badge--success]="row.status === 'Balanced'"
+                [class.badge--danger]="row.status === 'Mismatch'"
+              >
+                {{ row.status }}
+              </span>
+            </td>
+            <td>{{ row.closedByName }}</td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="8" class="empty">No day closes yet.</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</section>
